@@ -1,5 +1,6 @@
 from pomona.dedup import (
     IntervalRecord,
+    NightTotal,
     bucket_local_date,
     dedup_nonoverlapping,
     nightly_totals,
@@ -97,7 +98,7 @@ class TestNightlyTotals:
             rec(23 * H, 23 * H + 50 * 60, 50 * 60, "2026-08-01"),
             rec(24 * H, 31 * H, 7 * H, "2026-08-02"),
         ]
-        assert nightly_totals(segments) == {"2026-08-01": 7 * H + 50 * 60}
+        assert nightly_totals(segments) == {"2026-08-01": NightTotal(7 * H + 50 * 60, 31 * H)}
 
     def test_consecutive_nights_are_separate(self):
         day = 24 * H
@@ -105,7 +106,10 @@ class TestNightlyTotals:
             rec(23 * H, 30 * H, 7 * H, "2026-08-01"),
             rec(day + 23 * H, day + 29 * H, 6 * H, "2026-08-02"),
         ]
-        assert nightly_totals(segments) == {"2026-08-01": 7 * H, "2026-08-02": 6 * H}
+        assert nightly_totals(segments) == {
+            "2026-08-01": NightTotal(7 * H, 30 * H),
+            "2026-08-02": NightTotal(6 * H, day + 29 * H),
+        }
 
     def test_sessions_far_apart_on_same_date_both_count(self):
         # An afternoon nap and a late-evening start on the same local date.
@@ -113,7 +117,14 @@ class TestNightlyTotals:
             rec(13 * H, 14 * H, 1 * H, "2026-08-01"),
             rec(22 * H, 23 * H, 1 * H, "2026-08-01"),
         ]
-        assert nightly_totals(segments) == {"2026-08-01": 2 * H}
+        assert nightly_totals(segments) == {"2026-08-01": NightTotal(2 * H, 23 * H)}
+
+    def test_main_end_is_the_longest_session_not_a_later_nap(self):
+        segments = [
+            rec(1 * H, 3 * H, 2 * H, "2026-08-01"),
+            rec(14 * H, 15 * H, 1 * H, "2026-08-01"),
+        ]
+        assert nightly_totals(segments) == {"2026-08-01": NightTotal(3 * H, 3 * H)}
 
     def test_empty(self):
         assert nightly_totals([]) == {}

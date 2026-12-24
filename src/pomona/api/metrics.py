@@ -12,11 +12,13 @@ from pomona.api.query import (
     BP_DIASTOLIC,
     BP_SYSTOLIC,
     Bucket,
+    Night,
+    average_night,
     bucket_expr,
     data_span,
     deduped_totals,
     mark_partial_buckets,
-    nightly_sleep_seconds,
+    nightly_sleep,
     where_clause,
 )
 from pomona.dedup import bucket_local_date
@@ -112,15 +114,26 @@ def sleep(
     in that bucket (total / nights with any sleep logged), not the bucket's sum -- nobody
     thinks of sleep as "45 hours this week". Same per-night averaging as the overview's
     avg_sleep_hours, so the two agree.
+
+    Nights that weren't fully recorded (see `nightly_sleep`) are left out of a bucket's average
+    and counted in its `partial_nights`. A bucket with nothing else in it, which includes every
+    such night's own 'day' bucket, still reports their hours, with `partial` saying why they're low.
     """
-    nightly_seconds = nightly_sleep_seconds(conn, start, end)
-    nights_by_bucket: dict[str, list[float]] = {}
-    for night, seconds in nightly_seconds.items():
-        nights_by_bucket.setdefault(bucket_local_date(night, bucket), []).append(seconds)
-    points = [
-        {"date": date, "hours": sum(nights) / len(nights) / 3600.0}
-        for date, nights in sorted(nights_by_bucket.items())
-    ]
+    by_bucket: dict[str, list[Night]] = {}
+    for date, night in nightly_sleep(conn, start, end).items():
+        by_bucket.setdefault(bucket_local_date(date, bucket), []).append(night)
+    points = []
+    for date, nights in sorted(by_bucket.items()):
+        seconds, _ = average_night(nights)
+        partial_nights = sum(night.partial is not None for night in nights)
+        points.append(
+            {
+                "date": date,
+                "hours": seconds / 3600.0,
+                "partial": nights[-1].partial if partial_nights == len(nights) else None,
+                "partial_nights": partial_nights,
+            }
+        )
     return {"bucket": bucket, "points": points}
 
 

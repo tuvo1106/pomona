@@ -128,13 +128,13 @@ class TestPartialBuckets:
         in_progress = self._partial(client.get(f"{self.MINDFUL}?mode=duration&bucket=month"))
         assert in_progress["2026-08-01"] == "in_progress"
 
-    def test_sleep_points_carry_no_partial_flag(self, client):
+    def test_sleep_buckets_cut_by_the_range_are_not_partial(self, client):
         # Week/month sleep points are per-night averages and a daily point is one whole
         # night, so a partial period doesn't drag them down the way it drags a sum.
         for bucket in ("day", "week", "month"):
             points = client.get(f"/api/sleep?bucket={bucket}").json()["points"]
             assert points
-            assert all("partial" not in p for p in points)
+            assert all(p["partial"] is None for p in points)
 
     def test_stored_latest_date_drives_in_progress(self, client, seeded_db_path):
         with writing(seeded_db_path) as conn:

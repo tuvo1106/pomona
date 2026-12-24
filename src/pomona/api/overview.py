@@ -14,9 +14,10 @@ from pomona.api.query import (
     RESTING_HR,
     STEP_COUNT,
     VO2_MAX,
+    average_night,
     data_span,
     deduped_totals,
-    nightly_sleep_seconds,
+    nightly_sleep,
     where_clause,
 )
 
@@ -64,9 +65,8 @@ def _overview_stats(conn, start: str | None, end: str | None) -> dict:
     avg_resting_hr = fetch_row("AVG(value_num)", ["type = ?"], [RESTING_HR])[0]
     workout_count = fetch_row("COUNT(*)", [], [], table="workouts")[0]
     avg_vo2_max = avg_with_unit(VO2_MAX)
-    nightly_seconds = nightly_sleep_seconds(conn, start, end)
-    avg_sleep_hours = (
-        sum(nightly_seconds.values()) / len(nightly_seconds) / 3600.0 if nightly_seconds else None
+    avg_sleep_seconds, sleep_nights_excluded = average_night(
+        nightly_sleep(conn, start, end).values()
     )
     bp_row = fetch_row(BP_AVERAGES, ["type IN (?, ?)"], [BP_SYSTOLIC, BP_DIASTOLIC])
     avg_blood_pressure = (
@@ -82,7 +82,9 @@ def _overview_stats(conn, start: str | None, end: str | None) -> dict:
         "avg_resting_hr": avg_resting_hr,
         "workout_count": int(workout_count) if workout_count is not None else 0,
         "avg_vo2_max": avg_vo2_max,
-        "avg_sleep_hours": avg_sleep_hours,
+        "avg_sleep_hours": avg_sleep_seconds / 3600.0 if avg_sleep_seconds is not None else None,
+        # Nights left out of that average because they weren't fully recorded.
+        "sleep_nights_excluded": sleep_nights_excluded,
         "avg_blood_pressure": avg_blood_pressure,
         "avg_hrv": avg_hrv,
     }

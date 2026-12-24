@@ -11,8 +11,9 @@ export interface MetricTypeInfo {
 /** Why a bucket only covers part of its period (see `mark_partial_buckets` in
  * api/query.py): it holds the newest data date, assumed still in progress, or the date
  * range cuts it off. Only cumulative series are marked -- partial sums read as a false dip.
+ * 'incomplete' is sleep's own: the watch stopped recording mid-night (see `nightly_sleep`).
  */
-export type PartialKind = 'in_progress' | 'truncated'
+export type PartialKind = 'in_progress' | 'truncated' | 'incomplete'
 
 export interface TimeseriesPoint {
   date: string
@@ -33,6 +34,11 @@ export interface TimeseriesResponse {
 export interface SleepPoint {
   date: string
   hours: number
+  /** Set when no night in the bucket was fully recorded, so `hours` is lower than the truth. */
+  partial: PartialKind | null
+  /** Nights in the bucket that weren't fully recorded. Left out of `hours`, unless `partial` is
+   * set: then there was nothing else to average. */
+  partial_nights: number
 }
 
 export interface SleepResponse {
@@ -207,6 +213,8 @@ export interface OverviewStats {
   workout_count: number
   avg_vo2_max: AvgWithUnit | null
   avg_sleep_hours: number | null
+  /** Nights left out of `avg_sleep_hours` because they weren't fully recorded. */
+  sleep_nights_excluded: number
   avg_blood_pressure: AvgBloodPressure | null
   avg_hrv: AvgWithUnit | null
 }

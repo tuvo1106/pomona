@@ -1,5 +1,6 @@
 import type { Overview as OverviewData, OverviewStats } from '@/api/client'
 import { formatFullDate } from '@/lib/formatDate'
+import { excludedNightsNote } from '@/lib/partialBuckets'
 import { parseLocalDate } from '@/lib/timeRange'
 import { displayUnit } from '@/lib/units'
 
@@ -32,6 +33,8 @@ export interface MetricSpec {
    * then kg) can't be subtracted, so the delta is skipped when these differ.
    */
   unit?: (stats: OverviewStats) => string | null | undefined
+  /** A caveat about this period's value, for the card's hover title. */
+  caveat?: (stats: OverviewStats) => string | null
 }
 
 function fixed(value: number, digits: number): string {
@@ -130,6 +133,7 @@ export const METRICS: MetricSpec[] = [
     },
     // Compared in whole minutes, the unit the delta is shown in.
     roundDelta: (d) => Math.round(d * 60) / 60,
+    caveat: (s) => excludedNightsNote(s.sleep_nights_excluded),
   },
 ]
 
@@ -207,12 +211,13 @@ export function metricCard(metric: MetricSpec, data: OverviewData): StatCardCont
       ? undefined
       : noteForMissing(data, prior != null, 'Unit changed since last period')
   const priorFormatted = previous && prior != null ? metric.format(prior, previous) : null
-  const title =
+  const previousTitle =
     previousSpan && priorFormatted
       ? `Previous period (${previousSpan}): ${[priorFormatted.value, priorFormatted.unit]
           .filter(Boolean)
           .join(' ')}`
       : undefined
+  const title = [metric.caveat?.(data), previousTitle].filter(Boolean).join('\n') || undefined
   return {
     label: metric.label,
     formatted: current != null ? metric.format(current, data) : null,

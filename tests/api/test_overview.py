@@ -18,6 +18,7 @@ class TestOverview:
             "workout_count",
             "avg_vo2_max",
             "avg_sleep_hours",
+            "sleep_nights_excluded",
             "avg_blood_pressure",
             "avg_hrv",
             "previous_range",
