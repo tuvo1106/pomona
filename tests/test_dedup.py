@@ -119,5 +119,12 @@ class TestNightlyTotals:
         ]
         assert nightly_totals(segments) == {"2026-08-01": NightTotal(2 * H, 23 * H)}
 
+    def test_main_end_is_the_longest_session_not_a_later_nap(self):
+        segments = [
+            rec(1 * H, 3 * H, 2 * H, "2026-08-01"),
+            rec(14 * H, 15 * H, 1 * H, "2026-08-01"),
+        ]
+        assert nightly_totals(segments) == {"2026-08-01": NightTotal(3 * H, 3 * H)}
+
     def test_empty(self):
         assert nightly_totals([]) == {}

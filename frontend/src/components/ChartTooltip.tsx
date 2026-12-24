@@ -32,7 +32,7 @@ export function ChartTooltip({
   // custom `content` component (this one) gets the raw label and must apply it itself.
   const displayLabel = labelFormatter ? labelFormatter(label, payload) : label
   const point = payload[0]?.payload as Partial<TimeseriesPoint & SleepPoint> | undefined
-  const note = partialNote(point?.partial) ?? excludedNightsNote(point?.excluded_nights)
+  const note = partialNote(point?.partial) ?? excludedNightsNote(point?.partial_nights)
 
   return (
     <div

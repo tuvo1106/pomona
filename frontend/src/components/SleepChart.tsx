@@ -29,7 +29,7 @@ import type { Bucket, DateRange } from '@/lib/timeRange'
 
 function sleepCells(point: SleepPoint) {
   const hours = withPartialSuffix(formatAxisNumber(point.hours), point.partial)
-  const excluded = excludedNightsNote(point.excluded_nights)
+  const excluded = point.partial ? null : excludedNightsNote(point.partial_nights)
   return { hours: excluded ? `${hours} (${excluded})` : hours }
 }
 
@@ -67,13 +67,13 @@ export function SleepChart({
 
   const stats = useMemo(() => {
     const entries = statEntries(seriesStats(values), formatAxisNumber)
-    const partial = points.filter((p) => p.partial).length
     // When every bucket is partial the stats fall back to using them all (see seriesStats).
-    const left = partial < points.length ? partial : 0
-    const excluded = points.reduce((sum, p) => sum + p.excluded_nights, bucket === 'day' ? left : 0)
+    const excluded = points.every((p) => p.partial)
+      ? 0
+      : points.reduce((sum, p) => sum + p.partial_nights, 0)
     if (excluded > 0) entries.push({ label: 'Incomplete nights excluded', value: String(excluded) })
     return entries
-  }, [values, points, bucket])
+  }, [values, points])
 
   return (
     <ExpandableChartCard

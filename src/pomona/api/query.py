@@ -97,22 +97,30 @@ def deduped_totals(
 
 
 # When a night counts as cut short by the watch rather than by waking up: it's under
-# SHORT_NIGHT_SECONDS *and* heart rate, which a worn watch samples every few minutes, was being
-# recorded as the sleep ended and then went silent for WATCH_SILENCE_SECONDS. Neither is enough
-# alone. A short night with heart rate continuing is a genuinely bad night and must count, and
-# silence after a full night is just taking the watch off in the morning.
+# SHORT_NIGHT_SECONDS *and* the watch stopped (see _watch_stopped). Neither is enough alone. A
+# short night with the watch still recording is a genuinely bad night and must count, and a
+# watch that stops after a full night was just taken off in the morning.
 SHORT_NIGHT_SECONDS = 5 * 3600
+# A worn watch samples heart rate every few minutes, so a silence this long means it's off.
 WATCH_SILENCE_SECONDS = 2 * 3600
 # How recently heart rate must have been recorded for its stopping to mean anything. Without
 # this, sleep tracked with no watch at all would look like a watch that died.
 WATCH_WORN_WITHIN_SECONDS = 3600
+# The silence may start this long after the last asleep segment: a brief waking can come between
+# them before the battery goes.
+SILENCE_GRACE_SECONDS = 30 * 60
+# Steps between the end of sleep and this long after the watch goes quiet mean its wearer got up
+# and took it off, so the short night is real. A trip to the bathroom before the battery dies
+# looks the same; the tie goes to counting the night rather than hiding a bad one.
+AWAKE_WITHIN_SECONDS = 3600
 
 
 @dataclass(frozen=True, slots=True)
 class Night:
     seconds: float
-    # "in_progress": keyed to the newest data date, whose evening hasn't been slept yet, so all
-    # it can hold is a nap or the start of a night. "incomplete": the watch stopped mid-night.
+    # "in_progress": a short total keyed to the newest data date, whose evening hasn't been slept
+    # yet, so it's likely a nap or the start of a night. (A full-length one is last night's
+    # sleep, begun after midnight.) "incomplete": the watch stopped mid-night.
     partial: Literal["in_progress", "incomplete"] | None
 
 
@@ -129,27 +137,45 @@ def average_night(nights: Iterable[Night]) -> tuple[float | None, int]:
     return sum(n.seconds for n in counted) / len(counted), len(nights) - len(counted)
 
 
-def _watch_stopped(conn, at: int) -> bool:
-    """Whether heart rate was being recorded up to `at` and then went silent.
+def _watch_stopped(conn, sleep_end: int) -> bool:
+    """Whether the watch stopped recording around `sleep_end` with its wearer still asleep."""
 
-    False when no later reading exists at all: the export ending is not the watch dying.
-    """
-    # Two single-row lookups on idx_records_type_start.
-    before = conn.execute(
-        "SELECT MAX(start_date) FROM records WHERE type = ? AND start_date <= ?", [HEART_RATE, at]
-    ).fetchone()[0]
-    if before is None or at - before > WATCH_WORN_WITHIN_SECONDS:
+    # Each is a lookup on idx_records_type_start.
+    def reading(select: str, metric_type: str, condition: str = "", *params: int) -> int | None:
+        return conn.execute(
+            f"SELECT {select}(start_date) FROM records WHERE type = ? {condition}",
+            [metric_type, *params],
+        ).fetchone()[0]
+
+    grace_end = sleep_end + SILENCE_GRACE_SECONDS
+    last = reading("MAX", HEART_RATE, "AND start_date <= ?", grace_end)
+    if last is None or sleep_end - last > WATCH_WORN_WITHIN_SECONDS:
         return False
-    after = conn.execute(
-        "SELECT MIN(start_date) FROM records WHERE type = ? AND start_date > ?", [HEART_RATE, at]
-    ).fetchone()[0]
-    return after is not None and after - at >= WATCH_SILENCE_SECONDS
+    silent_from = max(last, sleep_end)
+    silent_until = reading("MIN", HEART_RATE, "AND start_date > ?", grace_end)
+    if silent_until is None:
+        # No later heart rate: either the export ends here, or the phone carried on without the
+        # watch, which its steps show.
+        silent_until = reading("MAX", STEP_COUNT)
+    if silent_until is None or silent_until - silent_from < WATCH_SILENCE_SECONDS:
+        return False
+    steps = reading(
+        "MIN",
+        STEP_COUNT,
+        "AND start_date > ? AND start_date <= ?",
+        sleep_end,
+        silent_from + AWAKE_WITHIN_SECONDS,
+    )
+    return steps is None
 
 
 def _shift_day(value: str | None, days: int) -> str | None:
-    """`value` moved by `days`, or unchanged when it's absent or not a date."""
+    """`value` moved by `days`, or unchanged if it's absent, not a date, or can't be moved."""
     day = _parse_day(value)
-    return (day + timedelta(days=days)).isoformat() if day else value
+    try:
+        return (day + timedelta(days=days)).isoformat() if day else value
+    except OverflowError:
+        return value
 
 
 def nightly_sleep(conn, start: str | None, end: str | None) -> dict[str, Night]:
@@ -190,10 +216,11 @@ def nightly_sleep(conn, start: str | None, end: str | None) -> dict[str, Night]:
         if (start and date_key < start) or (end and date_key > end):
             continue
         partial = None
-        if date_key == latest:
-            partial = "in_progress"
-        elif total.seconds < SHORT_NIGHT_SECONDS and _watch_stopped(conn, total.last_end):
-            partial = "incomplete"
+        if total.seconds < SHORT_NIGHT_SECONDS:
+            if date_key == latest:
+                partial = "in_progress"
+            elif _watch_stopped(conn, total.main_end):
+                partial = "incomplete"
         nights[date_key] = Night(total.seconds, partial)
     return nights
 

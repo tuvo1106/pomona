@@ -75,7 +75,9 @@ SLEEP_SESSION_GAP_SECONDS = 3 * 3600
 @dataclass(slots=True)
 class NightTotal:
     seconds: float
-    last_end: int  # unix epoch seconds: when the night's last asleep segment ended
+    # Unix epoch seconds: when the night's longest session ended. Not simply the last one, which
+    # may be a nap taken later on the same date.
+    main_end: int
 
 
 def nightly_totals(records: list[IntervalRecord]) -> dict[str, NightTotal]:
@@ -88,13 +90,19 @@ def nightly_totals(records: list[IntervalRecord]) -> dict[str, NightTotal]:
     found from epoch gaps, and only the first segment's local date is used.
     """
     totals: dict[str, NightTotal] = {}
+    longest: dict[str, float] = {}
+    session_seconds = 0.0
     session_key: str | None = None
     last_end: int | None = None
     for r in sorted(records, key=lambda r: (r.start_date, r.end_date)):
         if last_end is None or r.start_date - last_end > SLEEP_SESSION_GAP_SECONDS:
             session_key = r.start_local_date
+            session_seconds = 0.0
         last_end = r.end_date if last_end is None else max(last_end, r.end_date)
         night = totals.setdefault(session_key, NightTotal(0.0, last_end))
         night.seconds += r.value
-        night.last_end = last_end
+        session_seconds += r.value
+        if session_seconds >= longest.get(session_key, 0.0):
+            longest[session_key] = session_seconds
+            night.main_end = last_end
     return totals

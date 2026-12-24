@@ -36,8 +36,9 @@ export interface SleepPoint {
   hours: number
   /** Set when no night in the bucket was fully recorded, so `hours` is lower than the truth. */
   partial: PartialKind | null
-  /** Nights left out of `hours` because they weren't fully recorded. */
-  excluded_nights: number
+  /** Nights in the bucket that weren't fully recorded. Left out of `hours`, unless `partial` is
+   * set: then there was nothing else to average. */
+  partial_nights: number
 }
 
 export interface SleepResponse {

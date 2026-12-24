@@ -126,7 +126,7 @@ class TestSleep:
         # report 11h for the month; the average night is 5.5h.
         response = client.get("/api/sleep?bucket=month")
         assert response.json()["points"] == [
-            {"date": "2026-08-01", "hours": 5.5, "partial": None, "excluded_nights": 0}
+            {"date": "2026-08-01", "hours": 5.5, "partial": None, "partial_nights": 0}
         ]
 
     def test_week_bucket_averages_only_nights_in_that_week(self, client):
@@ -150,11 +150,12 @@ class TestPartialNights:
             return int(datetime(2026, 6, day, tzinfo=UTC).timestamp() + hour * 3600)
 
         def add(day: int, hours: float, *, hr_before=True, hr_after: float | None = 0.1):
-            """A night from 22:00 on `day`, with heart rate resuming `hr_after` hours later."""
+            """A night from 22:00 on `day`, with heart rate resuming `hr_after` hours later and
+            continuing for a few hours."""
             wake = 22 + hours
             readings = [wake - 0.1] if hr_before else []
             if hr_after is not None:
-                readings.append(wake + hr_after)
+                readings += [wake + hr_after + i / 4 for i in range(16)]
             with writing(seeded_db_path) as conn:
                 conn.executemany(
                     "INSERT INTO records (type, value_text, value_num, start_date, end_date, "
@@ -197,9 +198,7 @@ class TestPartialNights:
         add_night(3, 2, hr_after=6)
         assert self._partials(client) == {"02": None, "03": "incomplete"}
         month = client.get(f"/api/sleep?{self.JUNE}&bucket=month").json()["points"]
-        assert month == [
-            {"date": "2026-06-01", "hours": 8.0, "partial": None, "excluded_nights": 1}
-        ]
+        assert month == [{"date": "2026-06-01", "hours": 8.0, "partial": None, "partial_nights": 1}]
         overview = client.get(f"/api/overview?{self.JUNE}").json()
         assert overview["avg_sleep_hours"] == 8.0
         assert overview["sleep_nights_excluded"] == 1
@@ -232,6 +231,92 @@ class TestPartialNights:
             )
         assert self._partials(client) == {"03": None, "04": "in_progress"}
         assert client.get(f"/api/overview?{self.JUNE}").json()["avg_sleep_hours"] == 8.0
+
+    @pytest.fixture
+    def add_records(self, seeded_db_path):
+        """Adds one-minute records of `metric` at each UTC (day, hour) in June."""
+
+        def add(metric: str, *times: tuple[int, float]):
+            with writing(seeded_db_path) as conn:
+                for day, hour in times:
+                    at = int(datetime(2026, 6, day, tzinfo=UTC).timestamp() + hour * 3600)
+                    conn.execute(
+                        "INSERT INTO records (type, value_num, start_date, end_date, "
+                        "start_local_date) VALUES (?, 60, ?, ?, ?)",
+                        (f"HKQuantityTypeIdentifier{metric}", at, at + 60, f"2026-06-{day:02d}"),
+                    )
+
+        return add
+
+    def _add_sleep(self, db_path, day: int, start: float, end: float):
+        midnight = datetime(2026, 6, day, tzinfo=UTC).timestamp()
+        with writing(db_path) as conn:
+            conn.execute(
+                "INSERT INTO records (type, value_text, start_date, end_date, start_local_date) "
+                "VALUES ('HKCategoryTypeIdentifierSleepAnalysis', "
+                "'HKCategoryValueSleepAnalysisAsleepCore', ?, ?, ?)",
+                (int(midnight + start * 3600), int(midnight + end * 3600), f"2026-06-{day:02d}"),
+            )
+
+    def test_a_brief_waking_before_the_watch_dies_is_still_incomplete(
+        self, client, add_night, add_records
+    ):
+        add_night(3, 2, hr_after=6)
+        add_records("HeartRate", (4, 0.1))
+        assert self._partials(client) == {"03": "incomplete"}
+
+    def test_watch_never_worn_again_before_the_export(
+        self, client, add_night, add_records, seeded_db_path
+    ):
+        with writing(seeded_db_path) as conn:
+            conn.execute("DELETE FROM records WHERE start_local_date > '2026-06-30'")
+        add_night(3, 2, hr_after=None)
+        assert self._partials(client) == {"03": None}  # nothing shows the export went on
+        add_records("StepCount", (4, 9))
+        assert self._partials(client) == {"03": "incomplete"}
+
+    def test_getting_up_and_charging_the_watch_still_counts(self, client, add_night, add_records):
+        add_night(3, 4.5, hr_after=3)
+        assert self._partials(client) == {"03": "incomplete"}
+        add_records("StepCount", (4, 2.75))  # 15 minutes after waking
+        assert self._partials(client) == {"03": None}
+
+    def test_steps_just_before_taking_the_watch_off_count_as_up(
+        self, client, add_night, add_records
+    ):
+        add_night(3, 4.5, hr_after=4)
+        add_records("StepCount", (4, 2.55))
+        add_records("HeartRate", (4, 2.6))
+        assert self._partials(client) == {"03": None}
+
+    def test_a_later_nap_does_not_hide_an_incomplete_night(
+        self, client, seeded_db_path, add_records
+    ):
+        self._add_sleep(seeded_db_path, 3, 0.5, 2.5)
+        self._add_sleep(seeded_db_path, 3, 14, 15)
+        add_records("HeartRate", (3, 2.4), (3, 9), (3, 14.9), (3, 15.1))
+        assert self._partials(client) == {"03": "incomplete"}
+
+    def test_a_full_night_begun_after_midnight_on_the_newest_date_counts(
+        self, client, seeded_db_path
+    ):
+        self._add_sleep(seeded_db_path, 4, 0.5, 8)
+        with writing(seeded_db_path) as conn:
+            conn.executemany(
+                "INSERT INTO ingest_meta (key, value) VALUES (?, ?)",
+                [("earliest_date", "2026-03-10"), ("latest_date", "2026-06-04")],
+            )
+        assert self._partials(client) == {"04": None}
+
+    def test_an_all_incomplete_bucket_counts_its_nights(self, client, add_night):
+        add_night(3, 2, hr_after=6)
+        month = client.get(f"/api/sleep?{self.JUNE}&bucket=month").json()["points"]
+        assert month == [
+            {"date": "2026-06-01", "hours": 2.0, "partial": "incomplete", "partial_nights": 1}
+        ]
+
+    def test_a_range_at_the_ends_of_the_calendar_is_not_an_error(self, client):
+        assert client.get("/api/sleep?start=0001-01-01&end=9999-12-31").status_code == 200
 
     def test_nights_at_the_range_edges_are_not_cut_at_midnight(self, client, add_night):
         for day in (2, 3, 4):

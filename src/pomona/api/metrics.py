@@ -116,22 +116,22 @@ def sleep(
     avg_sleep_hours, so the two agree.
 
     Nights that weren't fully recorded (see `nightly_sleep`) are left out of a bucket's average
-    and counted in its `excluded_nights`. A bucket with nothing else in it, which includes every
-    such night's own 'day' bucket, still reports its hours, with `partial` saying why they're low.
+    and counted in its `partial_nights`. A bucket with nothing else in it, which includes every
+    such night's own 'day' bucket, still reports their hours, with `partial` saying why they're low.
     """
     by_bucket: dict[str, list[Night]] = {}
     for date, night in nightly_sleep(conn, start, end).items():
         by_bucket.setdefault(bucket_local_date(date, bucket), []).append(night)
     points = []
     for date, nights in sorted(by_bucket.items()):
-        seconds, excluded = average_night(nights)
-        all_partial = all(night.partial for night in nights)
+        seconds, _ = average_night(nights)
+        partial_nights = sum(night.partial is not None for night in nights)
         points.append(
             {
                 "date": date,
                 "hours": seconds / 3600.0,
-                "partial": nights[-1].partial if all_partial else None,
-                "excluded_nights": excluded,
+                "partial": nights[-1].partial if partial_nights == len(nights) else None,
+                "partial_nights": partial_nights,
             }
         )
     return {"bucket": bucket, "points": points}
