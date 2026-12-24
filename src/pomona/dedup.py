@@ -72,7 +72,13 @@ def sum_by_bucket(records: list[IntervalRecord], bucket: str) -> dict[str, float
 SLEEP_SESSION_GAP_SECONDS = 3 * 3600
 
 
-def nightly_totals(records: list[IntervalRecord]) -> dict[str, float]:
+@dataclass(slots=True)
+class NightTotal:
+    seconds: float
+    last_end: int  # unix epoch seconds: when the night's last asleep segment ended
+
+
+def nightly_totals(records: list[IntervalRecord]) -> dict[str, NightTotal]:
     """Sums dedup'd sleep segments per *night*, keyed by the local date the session started.
 
     Keying each segment by its own start_local_date instead would split one night that
@@ -81,12 +87,14 @@ def nightly_totals(records: list[IntervalRecord]) -> dict[str, float]:
     the whole night under the evening it began. No timezone offset is needed: sessions are
     found from epoch gaps, and only the first segment's local date is used.
     """
-    totals: dict[str, float] = {}
+    totals: dict[str, NightTotal] = {}
     session_key: str | None = None
     last_end: int | None = None
     for r in sorted(records, key=lambda r: (r.start_date, r.end_date)):
         if last_end is None or r.start_date - last_end > SLEEP_SESSION_GAP_SECONDS:
             session_key = r.start_local_date
-        totals[session_key] = totals.get(session_key, 0.0) + r.value
         last_end = r.end_date if last_end is None else max(last_end, r.end_date)
+        night = totals.setdefault(session_key, NightTotal(0.0, last_end))
+        night.seconds += r.value
+        night.last_end = last_end
     return totals

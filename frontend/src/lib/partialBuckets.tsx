@@ -39,7 +39,14 @@ export function labelIndex(points: TimeseriesPoint[]): number {
 export function partialNote(kind: PartialKind | null | undefined): string | null {
   if (kind === 'in_progress') return 'In progress'
   if (kind === 'truncated') return 'Partial period'
+  if (kind === 'incomplete') return 'Incomplete night'
   return null
+}
+
+/** "1 incomplete night excluded", or null when none were. */
+export function excludedNightsNote(count: number | undefined): string | null {
+  if (!count) return null
+  return `${count} incomplete ${count === 1 ? 'night' : 'nights'} excluded`
 }
 
 /** Table-view suffix so the table twin carries the same caveat as the chart. */

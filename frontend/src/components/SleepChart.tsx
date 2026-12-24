@@ -18,11 +18,19 @@ import {
   CHART_Y_AXIS_PROPS,
 } from '@/lib/chartStyle'
 import { formatAxisNumber } from '@/lib/formatNumber'
+import {
+  excludedNightsNote,
+  labelIndex,
+  partialBarShape,
+  withPartialSuffix,
+} from '@/lib/partialBuckets'
 import { seriesStats, statEntries } from '@/lib/seriesStats'
 import type { Bucket, DateRange } from '@/lib/timeRange'
 
 function sleepCells(point: SleepPoint) {
-  return { hours: point.hours != null ? formatAxisNumber(point.hours) : '—' }
+  const hours = withPartialSuffix(formatAxisNumber(point.hours), point.partial)
+  const excluded = excludedNightsNote(point.excluded_nights)
+  return { hours: excluded ? `${hours} (${excluded})` : hours }
 }
 
 export function SleepChart({
@@ -44,17 +52,28 @@ export function SleepChart({
     bucket,
     sleepCells,
   )
-  const endLabel = useMemo(() => barEndLabel(points.length - 1), [points.length])
+  // Nights that weren't fully recorded are faded, unlabelled and left out of the stats, as
+  // partial buckets are on every other bar chart (see lib/partialBuckets).
+  const values = useMemo(
+    () => points.map((p) => ({ date: p.date, value: p.hours, partial: p.partial })),
+    [points],
+  )
+  const endIndex = useMemo(() => labelIndex(values), [values])
+  const endLabel = useMemo(() => barEndLabel(endIndex), [endIndex])
   const scale = useMemo(
     () => axisScale(points.map((p) => p.hours), { zeroBaseline: true }),
     [points],
   )
 
-  // The API returns no partial flag for sleep, so every night counts toward the spread.
-  const stats = useMemo(
-    () => statEntries(seriesStats(points.map((p) => ({ value: p.hours }))), formatAxisNumber),
-    [points],
-  )
+  const stats = useMemo(() => {
+    const entries = statEntries(seriesStats(values), formatAxisNumber)
+    const partial = points.filter((p) => p.partial).length
+    // When every bucket is partial the stats fall back to using them all (see seriesStats).
+    const left = partial < points.length ? partial : 0
+    const excluded = points.reduce((sum, p) => sum + p.excluded_nights, bucket === 'day' ? left : 0)
+    if (excluded > 0) entries.push({ label: 'Incomplete nights excluded', value: String(excluded) })
+    return entries
+  }, [values, points, bucket])
 
   return (
     <ExpandableChartCard
@@ -95,6 +114,7 @@ export function SleepChart({
                 fill={color}
                 radius={CHART_BAR_RADIUS}
                 maxBarSize={CHART_MAX_BAR_SIZE}
+                shape={partialBarShape}
                 label={endLabel}
                 animationDuration={CHART_ANIMATION_DURATION}
               />

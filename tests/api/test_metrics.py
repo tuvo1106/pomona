@@ -1,3 +1,7 @@
+from datetime import UTC, datetime
+
+import pytest
+
 from tests.conftest import writing
 
 
@@ -121,7 +125,9 @@ class TestSleep:
         # Two nights in August: 7.5h (08-01) and 3.5h (08-05, after dedup). Summing would
         # report 11h for the month; the average night is 5.5h.
         response = client.get("/api/sleep?bucket=month")
-        assert response.json()["points"] == [{"date": "2026-08-01", "hours": 5.5}]
+        assert response.json()["points"] == [
+            {"date": "2026-08-01", "hours": 5.5, "partial": None, "excluded_nights": 0}
+        ]
 
     def test_week_bucket_averages_only_nights_in_that_week(self, client):
         # 08-01 is a Saturday (week of 07-27), 08-05 a Wednesday (week of 08-03): one night
@@ -133,6 +139,106 @@ class TestSleep:
     def test_month_average_matches_overview_avg_sleep(self, client):
         month = client.get("/api/sleep?bucket=month").json()["points"][0]["hours"]
         assert month == client.get("/api/overview").json()["avg_sleep_hours"]
+
+
+class TestPartialNights:
+    """Nights the watch didn't fully record, in June 2026 (clear of the fixture's own data)."""
+
+    @pytest.fixture
+    def add_night(self, seeded_db_path):
+        def epoch(day: int, hour: float) -> int:
+            return int(datetime(2026, 6, day, tzinfo=UTC).timestamp() + hour * 3600)
+
+        def add(day: int, hours: float, *, hr_before=True, hr_after: float | None = 0.1):
+            """A night from 22:00 on `day`, with heart rate resuming `hr_after` hours later."""
+            wake = 22 + hours
+            readings = [wake - 0.1] if hr_before else []
+            if hr_after is not None:
+                readings.append(wake + hr_after)
+            with writing(seeded_db_path) as conn:
+                conn.executemany(
+                    "INSERT INTO records (type, value_text, value_num, start_date, end_date, "
+                    "start_local_date) VALUES (?, ?, ?, ?, ?, ?)",
+                    [
+                        (
+                            "HKCategoryTypeIdentifierSleepAnalysis",
+                            "HKCategoryValueSleepAnalysisAsleepCore",
+                            None,
+                            epoch(day, a),
+                            epoch(day, b),
+                            f"2026-06-{day + (a >= 24):02d}",
+                        )
+                        for a, b in [(22, min(wake, 24)), (24, wake)]
+                        if b > a
+                    ]
+                    + [
+                        (
+                            "HKQuantityTypeIdentifierHeartRate",
+                            None,
+                            60,
+                            epoch(day, h),
+                            epoch(day, h),
+                            f"2026-06-{day + int(h // 24):02d}",
+                        )
+                        for h in readings
+                    ],
+                )
+
+        return add
+
+    JUNE = "start=2026-06-01&end=2026-06-30"
+
+    def _partials(self, client):
+        points = client.get(f"/api/sleep?{self.JUNE}").json()["points"]
+        return {p["date"][-2:]: p["partial"] for p in points}
+
+    def test_watch_dying_mid_night_is_excluded_from_averages(self, client, add_night):
+        add_night(2, 8)
+        add_night(3, 2, hr_after=6)
+        assert self._partials(client) == {"02": None, "03": "incomplete"}
+        month = client.get(f"/api/sleep?{self.JUNE}&bucket=month").json()["points"]
+        assert month == [
+            {"date": "2026-06-01", "hours": 8.0, "partial": None, "excluded_nights": 1}
+        ]
+        overview = client.get(f"/api/overview?{self.JUNE}").json()
+        assert overview["avg_sleep_hours"] == 8.0
+        assert overview["sleep_nights_excluded"] == 1
+
+    def test_a_genuinely_short_night_still_counts(self, client, add_night):
+        add_night(3, 2)
+        assert self._partials(client) == {"03": None}
+
+    def test_taking_the_watch_off_after_a_full_night_still_counts(self, client, add_night):
+        add_night(3, 7, hr_after=6)
+        assert self._partials(client) == {"03": None}
+
+    def test_sleep_tracked_without_heart_rate_still_counts(self, client, add_night):
+        add_night(3, 2, hr_before=False, hr_after=6)
+        assert self._partials(client) == {"03": None}
+
+    def test_only_incomplete_nights_still_report_their_hours(self, client, add_night):
+        add_night(3, 2, hr_after=6)
+        overview = client.get(f"/api/overview?{self.JUNE}").json()
+        assert overview["avg_sleep_hours"] == 2.0
+        assert overview["sleep_nights_excluded"] == 0
+
+    def test_sleep_on_the_newest_data_date_is_in_progress(self, client, add_night, seeded_db_path):
+        add_night(3, 8)
+        add_night(4, 1.5)
+        with writing(seeded_db_path) as conn:
+            conn.executemany(
+                "INSERT INTO ingest_meta (key, value) VALUES (?, ?)",
+                [("earliest_date", "2026-03-10"), ("latest_date", "2026-06-04")],
+            )
+        assert self._partials(client) == {"03": None, "04": "in_progress"}
+        assert client.get(f"/api/overview?{self.JUNE}").json()["avg_sleep_hours"] == 8.0
+
+    def test_nights_at_the_range_edges_are_not_cut_at_midnight(self, client, add_night):
+        for day in (2, 3, 4):
+            add_night(day, 8)
+        # Not 06-02's after-midnight tail added to 06-03, nor 06-03 stopping at midnight.
+        points = client.get("/api/sleep?start=2026-06-03&end=2026-06-03").json()["points"]
+        assert [(p["date"], p["hours"]) for p in points] == [("2026-06-03", 8.0)]
 
 
 class TestBloodPressure:

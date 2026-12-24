@@ -18,6 +18,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Nights your watch didn't fully record no longer drag down average sleep.** A night under 5
+  hours counts as incomplete if heart rate stopped when the sleep did and stayed silent for 2
+  hours or more, as it does when the battery dies. It's faded on the sleep chart and left out of
+  the averages, as is any sleep on the newest day in the export. A short night with the watch
+  still recording counts as before. No schema change, so no need to delete your database.
 - **An invalid `bucket` or `mode` API parameter is now a 422, not a 400,** the same status the API
   already gave every other invalid parameter. Only matters if you call the API directly.
 - **A clinical record's name and status come from the first coding that has one.** Ingest used
@@ -35,6 +40,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Nights at the edges of a date range are no longer cut at midnight.** The last night lost its
+  morning, and the tail of the night before the range was added to the first day.
 - **A malformed clinical record no longer aborts the whole ingest.** One bad file in
   `clinical-records/` used to roll back everything, `export.xml` included. A file that can't be
   read or isn't valid JSON is now skipped, named on stderr and counted in the ingest summary,

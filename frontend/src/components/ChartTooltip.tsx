@@ -1,8 +1,8 @@
 import type { TooltipContentProps } from 'recharts'
 import type { NameType, ValueType } from 'recharts/types/component/DefaultTooltipContent'
-import type { TimeseriesPoint } from '@/api/client'
+import type { SleepPoint, TimeseriesPoint } from '@/api/client'
 import { formatAxisNumber } from '@/lib/formatNumber'
-import { partialNote } from '@/lib/partialBuckets'
+import { excludedNightsNote, partialNote } from '@/lib/partialBuckets'
 
 /** recharts' default tooltip content tints the whole row -- both the series name AND the
  * value -- in the series color, which violates "text never wears the data color" and buries
@@ -31,7 +31,8 @@ export function ChartTooltip({
   // Recharts only auto-applies labelFormatter to its own default tooltip content -- a
   // custom `content` component (this one) gets the raw label and must apply it itself.
   const displayLabel = labelFormatter ? labelFormatter(label, payload) : label
-  const note = partialNote((payload[0]?.payload as TimeseriesPoint | undefined)?.partial)
+  const point = payload[0]?.payload as Partial<TimeseriesPoint & SleepPoint> | undefined
+  const note = partialNote(point?.partial) ?? excludedNightsNote(point?.excluded_nights)
 
   return (
     <div

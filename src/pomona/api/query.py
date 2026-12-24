@@ -4,6 +4,8 @@ the database holds.
 """
 
 import threading
+from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Literal
 
@@ -25,6 +27,7 @@ def bucket_expr(column: str, bucket: Bucket) -> str:
 
 STEP_COUNT = "HKQuantityTypeIdentifierStepCount"
 BODY_MASS = "HKQuantityTypeIdentifierBodyMass"
+HEART_RATE = "HKQuantityTypeIdentifierHeartRate"
 RESTING_HR = "HKQuantityTypeIdentifierRestingHeartRate"
 VO2_MAX = "HKQuantityTypeIdentifierVO2Max"
 SLEEP_ANALYSIS = "HKCategoryTypeIdentifierSleepAnalysis"
@@ -93,15 +96,79 @@ def deduped_totals(
     return sum_by_bucket(dedup_nonoverlapping(intervals), bucket)
 
 
-def nightly_sleep_seconds(conn, start: str | None, end: str | None) -> dict[str, float]:
-    """Seconds asleep per night, keyed by the evening the night began (see nightly_totals).
+# When a night counts as cut short by the watch rather than by waking up: it's under
+# SHORT_NIGHT_SECONDS *and* heart rate, which a worn watch samples every few minutes, was being
+# recorded as the sleep ended and then went silent for WATCH_SILENCE_SECONDS. Neither is enough
+# alone. A short night with heart rate continuing is a genuinely bad night and must count, and
+# silence after a full night is just taking the watch off in the morning.
+SHORT_NIGHT_SECONDS = 5 * 3600
+WATCH_SILENCE_SECONDS = 2 * 3600
+# How recently heart rate must have been recorded for its stopping to mean anything. Without
+# this, sleep tracked with no watch at all would look like a watch that died.
+WATCH_WORN_WITHIN_SECONDS = 3600
+
+
+@dataclass(frozen=True, slots=True)
+class Night:
+    seconds: float
+    # "in_progress": keyed to the newest data date, whose evening hasn't been slept yet, so all
+    # it can hold is a nap or the start of a night. "incomplete": the watch stopped mid-night.
+    partial: Literal["in_progress", "incomplete"] | None
+
+
+def average_night(nights: Iterable[Night]) -> tuple[float | None, int]:
+    """(mean seconds asleep, number of nights left out), over complete nights only.
+
+    Falls back to every night, leaving none out, when they're all partial: a range holding just
+    one cut-short night should still report the number it has.
+    """
+    nights = list(nights)
+    counted = [n for n in nights if n.partial is None] or nights
+    if not counted:
+        return None, 0
+    return sum(n.seconds for n in counted) / len(counted), len(nights) - len(counted)
+
+
+def _watch_stopped(conn, at: int) -> bool:
+    """Whether heart rate was being recorded up to `at` and then went silent.
+
+    False when no later reading exists at all: the export ending is not the watch dying.
+    """
+    # Two single-row lookups on idx_records_type_start.
+    before = conn.execute(
+        "SELECT MAX(start_date) FROM records WHERE type = ? AND start_date <= ?", [HEART_RATE, at]
+    ).fetchone()[0]
+    if before is None or at - before > WATCH_WORN_WITHIN_SECONDS:
+        return False
+    after = conn.execute(
+        "SELECT MIN(start_date) FROM records WHERE type = ? AND start_date > ?", [HEART_RATE, at]
+    ).fetchone()[0]
+    return after is not None and after - at >= WATCH_SILENCE_SECONDS
+
+
+def _shift_day(value: str | None, days: int) -> str | None:
+    """`value` moved by `days`, or unchanged when it's absent or not a date."""
+    day = _parse_day(value)
+    return (day + timedelta(days=days)).isoformat() if day else value
+
+
+def nightly_sleep(conn, start: str | None, end: str | None) -> dict[str, Night]:
+    """Time asleep per night, keyed by the evening the night began (see nightly_totals), with
+    nights that weren't fully recorded marked `partial`.
 
     Deduplicated the same way cumulative metrics are (see dedup.py): iPhone and Watch can
     both log overlapping sleep segments for the same night, so a naive SUM would double-count
     the overlap.
     """
+    # Read a day past each end, then keep the nights that began in range. Filtering segments
+    # by date instead cuts the nights at the edges at midnight: the last loses its morning, and
+    # the tail of the night before the range is counted as sleep on the first day.
     where_sql, params = where_clause(
-        "start_local_date", start, end, ["type = ?", ASLEEP], [SLEEP_ANALYSIS]
+        "start_local_date",
+        _shift_day(start, -1),
+        _shift_day(end, 1),
+        ["type = ?", ASLEEP],
+        [SLEEP_ANALYSIS],
     )
     rows = conn.execute(
         f"SELECT start_date, end_date, start_local_date FROM records "
@@ -117,7 +184,18 @@ def nightly_sleep_seconds(conn, start: str | None, end: str | None) -> dict[str,
         )
         for row in rows
     ]
-    return nightly_totals(dedup_nonoverlapping(intervals))
+    _, latest = data_span(conn)
+    nights = {}
+    for date_key, total in nightly_totals(dedup_nonoverlapping(intervals)).items():
+        if (start and date_key < start) or (end and date_key > end):
+            continue
+        partial = None
+        if date_key == latest:
+            partial = "in_progress"
+        elif total.seconds < SHORT_NIGHT_SECONDS and _watch_stopped(conn, total.last_end):
+            partial = "incomplete"
+        nights[date_key] = Night(total.seconds, partial)
+    return nights
 
 
 def _parse_day(value: str | None) -> date | None:
