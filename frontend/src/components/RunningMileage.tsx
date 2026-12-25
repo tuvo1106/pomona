@@ -1,4 +1,5 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import type { RunningMileage as RunningMileageData } from '@/api/client'
 import { ChartTooltip } from '@/components/ChartTooltip'
 import { DataCard } from '@/components/DataCard'
 import { useRunningMileage } from '@/hooks/queries'
@@ -15,9 +16,39 @@ import { formatDistance } from '@/lib/distance'
 import { partialBarShape } from '@/lib/partialBuckets'
 import type { DateRange } from '@/lib/timeRange'
 
+/** "▲ 12.3 mi vs the same days in 2025". Rounded to the decimal it's shown at *before*
+ * comparing, so totals 0.04 apart read as the same rather than "▲ 0.0 mi". Muted, not colored:
+ * running less than last year isn't bad news by itself.
+ */
+function YearComparison({
+  total,
+  unit,
+  previous,
+}: {
+  total: number
+  unit: string
+  previous: NonNullable<RunningMileageData['previous_year']>
+}) {
+  const delta = Math.round((total - previous.total_distance) * 10) / 10
+  return (
+    <p className="text-muted-foreground -mt-3 text-xs tabular-nums">
+      {delta === 0 ? (
+        'Same as'
+      ) : (
+        <>
+          <span aria-hidden>{delta > 0 ? '▲' : '▼'} </span>
+          <span className="sr-only">{delta > 0 ? 'up' : 'down'} </span>
+          {formatDistance(Math.abs(delta), unit)} vs
+        </>
+      )}{' '}
+      the same days in {previous.year} ({formatDistance(previous.total_distance, unit)})
+    </p>
+  )
+}
+
 /** Running distance for the selected range: the total as a headline, and a bar per calendar
  * month under it. Follows the dashboard's range like every other card, so "This year" is
- * the year-to-date mileage.
+ * the year-to-date mileage, with last year's to the same day beside it.
  *
  * The API sums in one unit (converting a history that spans a km/mi settings change), so the
  * headline and the bars always agree with each other.
@@ -53,6 +84,9 @@ export function RunningMileage({ range }: { range: DateRange }) {
               across {data.runs.toLocaleString('en-US')} {data.runs === 1 ? 'run' : 'runs'}
             </span>
           </div>
+          {data.previous_year && total != null && (
+            <YearComparison total={total} unit={unit} previous={data.previous_year} />
+          )}
           {/* Said out loud: otherwise "12 mi across 8 runs" passes for all eight. */}
           {data.unmeasured_runs > 0 && (
             <p className="text-muted-foreground -mt-3 text-xs">
