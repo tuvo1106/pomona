@@ -12,8 +12,9 @@ export interface MetricTypeInfo {
  * api/query.py): it holds the newest data date, assumed still in progress, or the date
  * range cuts it off. Only cumulative series are marked -- partial sums read as a false dip.
  * 'incomplete' is sleep's own: the watch stopped recording mid-night (see `nightly_sleep`).
+ * 'low_wear' is a day the watch was barely worn (see `low_wear_days`).
  */
-export type PartialKind = 'in_progress' | 'truncated' | 'incomplete'
+export type PartialKind = 'in_progress' | 'truncated' | 'incomplete' | 'low_wear'
 
 export interface TimeseriesPoint {
   date: string
@@ -208,6 +209,8 @@ export interface EcgRecordingDetail extends EcgRecording {
 
 export interface OverviewStats {
   avg_daily_steps: number | null
+  /** Days left out of `avg_daily_steps` because the watch was barely worn. */
+  step_days_excluded: number
   avg_weight: AvgWithUnit | null
   avg_resting_hr: number | null
   workout_count: number

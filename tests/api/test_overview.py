@@ -13,6 +13,7 @@ class TestOverview:
         assert set(body.keys()) == {
             "date_range",
             "avg_daily_steps",
+            "step_days_excluded",
             "avg_weight",
             "avg_resting_hr",
             "workout_count",

@@ -18,6 +18,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Days you barely wore your watch no longer drag down average steps, active energy and
+  exercise.** A day with heart rate in fewer than 7 waking hours is left out of the daily
+  averages and drawn dashed on the daily charts, but only if you wore the watch on at least half
+  of the days around it. Stretches when you weren't using the watch count as before, and weekly
+  and monthly totals are unchanged. No schema change, so no need to delete your database.
 - **Nights your watch didn't fully record no longer drag down average sleep.** A night under 5
   hours counts as incomplete if heart rate stopped around when the sleep did and stayed silent for
   2 hours or more, with no steps to show you had got up. It's faded on the sleep

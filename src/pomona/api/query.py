@@ -4,6 +4,7 @@ the database holds.
 """
 
 import threading
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -25,6 +26,8 @@ def bucket_expr(column: str, bucket: Bucket) -> str:
     return column  # day
 
 
+ACTIVE_ENERGY = "HKQuantityTypeIdentifierActiveEnergyBurned"
+EXERCISE_TIME = "HKQuantityTypeIdentifierAppleExerciseTime"
 STEP_COUNT = "HKQuantityTypeIdentifierStepCount"
 BODY_MASS = "HKQuantityTypeIdentifierBodyMass"
 HEART_RATE = "HKQuantityTypeIdentifierHeartRate"
@@ -96,6 +99,87 @@ def deduped_totals(
     return sum_by_bucket(dedup_nonoverlapping(intervals), bucket)
 
 
+# Daily totals the watch supplies most of, so a day it was barely worn falls short.
+WEAR_DEPENDENT = {STEP_COUNT, ACTIVE_ENERGY, EXERCISE_TIME}
+# Fewer awake hours than this with any heart rate, and the watch wasn't on for enough of the day.
+LOW_WEAR_HOURS = 7
+# Low wear is only a gap in the data if the watch was normally worn at the time: on at least half
+# of the days this far either side. Through a stretch with the watch in a drawer the phone was
+# the tracker, and leaving those days out would leave almost nothing.
+WEAR_WINDOW_DAYS = 14
+
+
+def low_wear_days(conn, start: str | None, end: str | None) -> set[str]:
+    """Local dates in range when a normally worn watch was on for under LOW_WEAR_HOURS awake.
+
+    Wear is counted in hours holding a heart rate reading. Hours asleep are left out rather than
+    counting only "daytime" ones, because records carry no UTC offset to tell the time of day by.
+    """
+    window_start = _shift_day(start, -WEAR_WINDOW_DAYS)
+    window_end = _shift_day(end, WEAR_WINDOW_DAYS)
+    earliest, latest = (_parse_day(day) for day in data_span(conn))
+    first = max((d for d in (_parse_day(window_start), earliest) if d), default=None)
+    last = min((d for d in (_parse_day(window_end), latest) if d), default=None)
+    if first is None or last is None:
+        return set()
+
+    # One reading per hour is picked from idx_records_type_start alone, and only those rows are
+    # looked up for their date: reading the date off every row is ~20x more table lookups. CROSS
+    # JOIN fixes that order; left to choose, SQLite rescans every reading once per hour. The
+    # epoch bounds are a day wide of the dates, to cover any UTC offset.
+    epoch = date(1970, 1, 1)
+    bounds = [((first - epoch).days - 1) * 86400, ((last - epoch).days + 2) * 86400]
+    readings = conn.execute(
+        """
+        SELECT DISTINCT r.start_local_date AS day, r.start_date / 3600 AS hour
+        FROM (
+            SELECT MIN(start_date) AS at FROM records
+            WHERE type = ? AND start_date BETWEEN ? AND ?
+            GROUP BY start_date / 3600
+        ) hourly
+        CROSS JOIN records r ON r.type = ? AND r.start_date = hourly.at
+        """,
+        [HEART_RATE, *bounds, HEART_RATE],
+    ).fetchall()
+    asleep_hours = {
+        hour
+        for segment in conn.execute(
+            f"SELECT start_date, end_date FROM records "
+            f"WHERE type = ? AND start_date BETWEEN ? AND ? AND {ASLEEP}",
+            [SLEEP_ANALYSIS, *bounds],
+        )
+        for hour in range(segment["start_date"] // 3600, segment["end_date"] // 3600 + 1)
+        if segment["start_date"] <= hour * 3600 + 1800 < segment["end_date"]
+    }
+    hours_worn = Counter(r["day"] for r in readings if r["hour"] not in asleep_hours)
+
+    days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+    worn = [hours_worn[day.isoformat()] >= LOW_WEAR_HOURS for day in days]
+    low = set()
+    for i, day in enumerate(days):
+        key = day.isoformat()
+        if worn[i] or (start and key < start) or (end and key > end):
+            continue
+        around = worn[max(0, i - WEAR_WINDOW_DAYS) : i + WEAR_WINDOW_DAYS + 1]
+        # Less one for the day itself, which is known not to count as worn.
+        if len(around) > 1 and sum(around) * 2 >= len(around) - 1:
+            low.add(key)
+    return low
+
+
+def average_complete(values: Iterable[tuple[float, bool]]) -> tuple[float | None, int]:
+    """(mean, number left out) of (value, is_partial) pairs, over the complete ones only.
+
+    Falls back to every value, leaving none out, when they're all partial: a range holding just
+    one cut-short night or day should still report the number it has.
+    """
+    values = list(values)
+    counted = [v for v, partial in values if not partial] or [v for v, _ in values]
+    if not counted:
+        return None, 0
+    return sum(counted) / len(counted), len(values) - len(counted)
+
+
 # When a night counts as cut short by the watch rather than by waking up: it's under
 # SHORT_NIGHT_SECONDS *and* the watch stopped (see _watch_stopped). Neither is enough alone. A
 # short night with the watch still recording is a genuinely bad night and must count, and a
@@ -125,16 +209,8 @@ class Night:
 
 
 def average_night(nights: Iterable[Night]) -> tuple[float | None, int]:
-    """(mean seconds asleep, number of nights left out), over complete nights only.
-
-    Falls back to every night, leaving none out, when they're all partial: a range holding just
-    one cut-short night should still report the number it has.
-    """
-    nights = list(nights)
-    counted = [n for n in nights if n.partial is None] or nights
-    if not counted:
-        return None, 0
-    return sum(n.seconds for n in counted) / len(counted), len(nights) - len(counted)
+    """(mean seconds asleep, number of nights left out) -- see `average_complete`."""
+    return average_complete((n.seconds, n.partial is not None) for n in nights)
 
 
 def _watch_stopped(conn, sleep_end: int) -> bool:

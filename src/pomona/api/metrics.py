@@ -11,12 +11,14 @@ from pomona.api.query import (
     BP_AVERAGES,
     BP_DIASTOLIC,
     BP_SYSTOLIC,
+    WEAR_DEPENDENT,
     Bucket,
     Night,
     average_night,
     bucket_expr,
     data_span,
     deduped_totals,
+    low_wear_days,
     mark_partial_buckets,
     nightly_sleep,
     where_clause,
@@ -60,6 +62,12 @@ def metric_timeseries(
         points = [{"date": date, "value": value} for date, value in sorted(totals.items())]
         earliest, latest = data_span(conn)
         mark_partial_buckets(points, bucket, start, end, latest, earliest)
+        # Days only: a week or month is a total, which leaving a day out would just make smaller.
+        if bucket == "day" and metric_type in WEAR_DEPENDENT:
+            low_wear = low_wear_days(conn, start, end)
+            for point in points:
+                if point["partial"] is None and point["date"] in low_wear:
+                    point["partial"] = "low_wear"
     else:
         where_sql, params = where_clause(
             "start_local_date", start, end, ["type = ?", "value_num IS NOT NULL"], [metric_type]
