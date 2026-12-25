@@ -18,8 +18,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **Days you barely wore your watch no longer drag down average steps, active energy and
-  exercise.** A day with heart rate in fewer than 7 waking hours is left out of the daily
+- **Days you barely wore your watch no longer drag down average steps, distance, active
+  energy and exercise.** A day with heart rate in fewer than 7 waking hours is left out of the daily
   averages and drawn dashed on the daily charts, but only if you wore the watch on more than half
   of the days around it. Stretches when you weren't using the watch count as before. Average
   steps also leaves out the newest day in the export, which is usually unfinished. Weekly and
