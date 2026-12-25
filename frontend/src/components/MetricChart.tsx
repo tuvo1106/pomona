@@ -98,7 +98,15 @@ export function MetricChart({
   // tick ("5K"), which is right for a label repeated up the side of a chart and wrong for a
   // figure quoted once. The strip is read against the end label on the chart below it, and
   // that one is written out in full.
-  const stats = useMemo(() => statEntries(seriesStats(points), formatAxisNumber), [points])
+  const stats = useMemo(() => {
+    const entries = statEntries(seriesStats(points), formatAxisNumber)
+    // When every bucket is partial the stats fall back to using them all (see seriesStats).
+    const excluded = points.every((p) => p.partial)
+      ? 0
+      : points.filter((p) => p.partial === 'low_wear').length
+    if (excluded > 0) entries.push({ label: 'Low-wear days excluded', value: String(excluded) })
+    return entries
+  }, [points])
   // A weekly or monthly total is a discrete quantity per bucket: `monotone` would round the
   // steps between them into humps that imply values the series never had. Point-in-time
   // (avg-mode) metrics do vary continuously between buckets, so those keep the smooth curve.

@@ -40,7 +40,14 @@ export function partialNote(kind: PartialKind | null | undefined): string | null
   if (kind === 'in_progress') return 'In progress'
   if (kind === 'truncated') return 'Partial period'
   if (kind === 'incomplete') return 'Incomplete night'
+  if (kind === 'low_wear') return 'Watch barely worn'
   return null
+}
+
+/** "1 low-wear day excluded", or null when none were. */
+export function excludedDaysNote(count: number | undefined): string | null {
+  if (!count) return null
+  return `${count} low-wear ${count === 1 ? 'day' : 'days'} excluded`
 }
 
 /** "1 incomplete night excluded", or null when none were. */

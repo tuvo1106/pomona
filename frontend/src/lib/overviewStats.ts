@@ -1,6 +1,6 @@
 import type { Overview as OverviewData, OverviewStats } from '@/api/client'
 import { formatFullDate } from '@/lib/formatDate'
-import { excludedNightsNote } from '@/lib/partialBuckets'
+import { excludedDaysNote, excludedNightsNote } from '@/lib/partialBuckets'
 import { parseLocalDate } from '@/lib/timeRange'
 import { displayUnit } from '@/lib/units'
 
@@ -76,6 +76,7 @@ export const METRICS: MetricSpec[] = [
     format: (v) => ({ value: fixed(v, 0), unit: 'steps' }),
     formatDelta: (d) => signed(d, 0),
     roundDelta: roundTo(0),
+    caveat: (s) => excludedDaysNote(s.step_days_excluded),
   },
   {
     label: 'Avg weight',

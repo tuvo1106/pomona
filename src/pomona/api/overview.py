@@ -14,9 +14,11 @@ from pomona.api.query import (
     RESTING_HR,
     STEP_COUNT,
     VO2_MAX,
+    average_complete,
     average_night,
     data_span,
     deduped_totals,
+    low_wear_days,
     nightly_sleep,
     where_clause,
 )
@@ -39,8 +41,11 @@ def _previous_period(start: str | None, end: str | None) -> tuple[str, str] | No
         return None
     if end_day < start_day:
         return None
-    prev_end = start_day - timedelta(days=1)
-    prev_start = prev_end - (end_day - start_day)
+    try:
+        prev_end = start_day - timedelta(days=1)
+        prev_start = prev_end - (end_day - start_day)
+    except OverflowError:  # it would start before the calendar does
+        return None
     return prev_start.isoformat(), prev_end.isoformat()
 
 
@@ -58,8 +63,15 @@ def _overview_stats(conn, start: str | None, end: str | None) -> dict:
         return {"value": row["avg"], "unit": row["unit"]}
 
     daily_step_totals = deduped_totals(conn, STEP_COUNT, start, end, "day")
-    avg_daily_steps = (
-        sum(daily_step_totals.values()) / len(daily_step_totals) if daily_step_totals else None
+    # The newest day is usually still in progress, so its total is short whatever the wear. Left
+    # out as the steps chart's mean does, unless it's the only day there is.
+    _, latest = data_span(conn)
+    daily_step_totals = {
+        day: steps for day, steps in daily_step_totals.items() if day != latest
+    } or daily_step_totals
+    low_wear = low_wear_days(conn, start, end)
+    avg_daily_steps, step_days_excluded = average_complete(
+        (steps, day in low_wear) for day, steps in daily_step_totals.items()
     )
     avg_weight = avg_with_unit(BODY_MASS)
     avg_resting_hr = fetch_row("AVG(value_num)", ["type = ?"], [RESTING_HR])[0]
@@ -78,6 +90,8 @@ def _overview_stats(conn, start: str | None, end: str | None) -> dict:
 
     return {
         "avg_daily_steps": avg_daily_steps,
+        # Days left out of that average because the watch was barely worn.
+        "step_days_excluded": step_days_excluded,
         "avg_weight": avg_weight,
         "avg_resting_hr": avg_resting_hr,
         "workout_count": int(workout_count) if workout_count is not None else 0,
@@ -111,7 +125,8 @@ def overview(conn: DbDep, start: str | None = None, end: str | None = None) -> d
     - The range is a single day on or after the newest data date. That day is usually still
       in progress (an export taken mid-morning), and a partial day against a full one reads
       as a steep drop in every cumulative stat. Longer ranges ending there carry the same
-      bias diluted over their length, which is accepted.
+      bias diluted over their length, which is accepted (average steps and sleep avoid it by
+      leaving that day out).
 
     `previous_withheld` says which of those applied ("before_data" or "partial_day"), and is
     null whenever `previous` is present or there's no previous range at all.

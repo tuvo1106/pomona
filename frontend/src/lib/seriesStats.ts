@@ -28,6 +28,9 @@ interface StatPoint {
  * for the same reason, so the strip agrees with the end label sitting beside it rather than
  * quoting a different "latest" from the same series.
  *
+ * Max alone also counts low-wear days. Their total is short, but the true one is at least that,
+ * so a peak plotted on the chart is never higher than the Max quoted above it.
+ *
  * Falls back to every point when they're *all* partial, the way labelIndex does -- a single
  * "Today" bucket should still report its own number rather than four dashes.
  */
@@ -43,6 +46,9 @@ export function seriesStats(points: readonly StatPoint[]): SeriesStats | null {
     if (value < min) min = value
     if (value > max) max = value
     total += value
+  }
+  for (const value of valuesOf(points.filter((p) => p.partial === 'low_wear'))) {
+    if (value > max) max = value
   }
   return {
     latest: values[values.length - 1],
