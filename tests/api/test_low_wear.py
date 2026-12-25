@@ -63,6 +63,27 @@ def test_a_stretch_without_the_watch_still_counts(client, add_days):
     assert body["step_days_excluded"] == 0
 
 
+def test_the_edges_of_a_stretch_without_the_watch_still_count(client, add_days):
+    # 06-15 has exactly as many worn days before it as unworn ones after.
+    add_days({day: 12 if day < 15 else 0 for day in range(1, 31)})
+    assert _marked(client) == []
+
+
+def test_the_newest_day_is_in_progress_not_low_wear(client, add_days, seeded_db_path):
+    add_days({day: 12 for day in range(1, 20)} | {20: 4})
+    with writing(seeded_db_path) as conn:
+        conn.executemany(
+            "INSERT INTO ingest_meta (key, value) VALUES (?, ?)",
+            [("earliest_date", "2026-03-10"), ("latest_date", "2026-06-20")],
+        )
+    assert _marked(client) == []
+    body = client.get(f"/api/overview?{JUNE}").json()
+    assert body["avg_daily_steps"] == 12000
+    assert body["step_days_excluded"] == 0
+    only = client.get("/api/overview?start=2026-06-20&end=2026-06-20").json()
+    assert only["avg_daily_steps"] == 4000
+
+
 def test_wearing_it_only_to_sleep_is_low_wear(client, add_days):
     add_days({day: 12 for day in range(1, 31) if day != 15})
     add_days({15: 8}, first_hour=0, asleep=True)

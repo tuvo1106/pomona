@@ -63,6 +63,12 @@ def _overview_stats(conn, start: str | None, end: str | None) -> dict:
         return {"value": row["avg"], "unit": row["unit"]}
 
     daily_step_totals = deduped_totals(conn, STEP_COUNT, start, end, "day")
+    # The newest day is usually still in progress, so its total is short whatever the wear. Left
+    # out as the steps chart's mean does, unless it's the only day there is.
+    _, latest = data_span(conn)
+    daily_step_totals = {
+        day: steps for day, steps in daily_step_totals.items() if day != latest
+    } or daily_step_totals
     low_wear = low_wear_days(conn, start, end)
     avg_daily_steps, step_days_excluded = average_complete(
         (steps, day in low_wear) for day, steps in daily_step_totals.items()
@@ -119,7 +125,8 @@ def overview(conn: DbDep, start: str | None = None, end: str | None = None) -> d
     - The range is a single day on or after the newest data date. That day is usually still
       in progress (an export taken mid-morning), and a partial day against a full one reads
       as a steep drop in every cumulative stat. Longer ranges ending there carry the same
-      bias diluted over their length, which is accepted.
+      bias diluted over their length, which is accepted (average steps and sleep avoid it by
+      leaving that day out).
 
     `previous_withheld` says which of those applied ("before_data" or "partial_day"), and is
     null whenever `previous` is present or there's no previous range at all.

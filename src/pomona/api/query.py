@@ -99,12 +99,14 @@ def deduped_totals(
     return sum_by_bucket(dedup_nonoverlapping(intervals), bucket)
 
 
-# Daily totals the watch supplies most of, so a day it was barely worn falls short.
+# Daily totals that fall short on a day the watch was barely worn. That includes steps: a phone
+# isn't always carried, so on its own it misses a good share of them. The rule looks only at wear,
+# never at the total, since dropping just the low days would bias the average upwards.
 WEAR_DEPENDENT = {STEP_COUNT, ACTIVE_ENERGY, EXERCISE_TIME}
 # Fewer awake hours than this with any heart rate, and the watch wasn't on for enough of the day.
 LOW_WEAR_HOURS = 7
-# Low wear is only a gap in the data if the watch was normally worn at the time: on at least half
-# of the days this far either side. Through a stretch with the watch in a drawer the phone was
+# Low wear is only a gap in the data if the watch was normally worn at the time: on more than
+# half of the days this far either side. Through a stretch with the watch in a drawer the phone was
 # the tracker, and leaving those days out would leave almost nothing.
 WEAR_WINDOW_DAYS = 14
 
@@ -112,14 +114,16 @@ WEAR_WINDOW_DAYS = 14
 def low_wear_days(conn, start: str | None, end: str | None) -> set[str]:
     """Local dates in range when a normally worn watch was on for under LOW_WEAR_HOURS awake.
 
+    Never the newest data date: that day is still in progress, which is why its hours are few.
+
     Wear is counted in hours holding a heart rate reading. Hours asleep are left out rather than
     counting only "daytime" ones, because records carry no UTC offset to tell the time of day by.
     """
     window_start = _shift_day(start, -WEAR_WINDOW_DAYS)
     window_end = _shift_day(end, WEAR_WINDOW_DAYS)
-    earliest, latest = (_parse_day(day) for day in data_span(conn))
-    first = max((d for d in (_parse_day(window_start), earliest) if d), default=None)
-    last = min((d for d in (_parse_day(window_end), latest) if d), default=None)
+    oldest, newest = data_span(conn)
+    first = max((d for d in map(_parse_day, (window_start, oldest)) if d), default=None)
+    last = min((d for d in map(_parse_day, (window_end, newest)) if d), default=None)
     if first is None or last is None:
         return set()
 
@@ -158,11 +162,11 @@ def low_wear_days(conn, start: str | None, end: str | None) -> set[str]:
     low = set()
     for i, day in enumerate(days):
         key = day.isoformat()
-        if worn[i] or (start and key < start) or (end and key > end):
+        if worn[i] or key == newest or (start and key < start) or (end and key > end):
             continue
         around = worn[max(0, i - WEAR_WINDOW_DAYS) : i + WEAR_WINDOW_DAYS + 1]
         # Less one for the day itself, which is known not to count as worn.
-        if len(around) > 1 and sum(around) * 2 >= len(around) - 1:
+        if sum(around) * 2 > len(around) - 1:
             low.add(key)
     return low
 
