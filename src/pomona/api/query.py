@@ -27,6 +27,7 @@ def bucket_expr(column: str, bucket: Bucket) -> str:
 
 
 ACTIVE_ENERGY = "HKQuantityTypeIdentifierActiveEnergyBurned"
+WALKING_RUNNING_DISTANCE = "HKQuantityTypeIdentifierDistanceWalkingRunning"
 EXERCISE_TIME = "HKQuantityTypeIdentifierAppleExerciseTime"
 STEP_COUNT = "HKQuantityTypeIdentifierStepCount"
 BODY_MASS = "HKQuantityTypeIdentifierBodyMass"
@@ -99,10 +100,11 @@ def deduped_totals(
     return sum_by_bucket(dedup_nonoverlapping(intervals), bucket)
 
 
-# Daily totals that fall short on a day the watch was barely worn. That includes steps: a phone
-# isn't always carried, so on its own it misses a good share of them. The rule looks only at wear,
-# never at the total, since dropping just the low days would bias the average upwards.
-WEAR_DEPENDENT = {STEP_COUNT, ACTIVE_ENERGY, EXERCISE_TIME}
+# Daily totals that fall short on a day the watch was barely worn. That includes steps and
+# distance: a phone isn't always carried, so on its own it misses a good share of them. The rule
+# looks only at wear, never at the total, since dropping just the low days would bias the average
+# upwards.
+WEAR_DEPENDENT = {STEP_COUNT, WALKING_RUNNING_DISTANCE, ACTIVE_ENERGY, EXERCISE_TIME}
 # Fewer awake hours than this with any heart rate, and the watch wasn't on for enough of the day.
 LOW_WEAR_HOURS = 7
 # Low wear is only a gap in the data if the watch was normally worn at the time: on more than

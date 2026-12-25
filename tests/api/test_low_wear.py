@@ -50,6 +50,30 @@ def test_a_low_wear_day_among_worn_ones_is_excluded(client, add_days):
     assert body["step_days_excluded"] == 2
 
 
+@pytest.mark.parametrize(
+    ("metric", "wear_dependent"),
+    [
+        ("DistanceWalkingRunning", True),
+        ("ActiveEnergyBurned", True),
+        ("AppleExerciseTime", True),
+        ("DietaryWater", False),
+    ],
+)
+def test_which_other_daily_totals_depend_on_wear(
+    client, add_days, seeded_db_path, metric, wear_dependent
+):
+    add_days({day: 12 for day in range(1, 31)} | {15: 3})
+    metric = f"HKQuantityTypeIdentifier{metric}"
+    with writing(seeded_db_path) as conn:
+        conn.execute(
+            "INSERT INTO records (type, value_num, start_date, end_date, start_local_date) "
+            "SELECT ?, value_num, start_date, end_date, start_local_date FROM records "
+            "WHERE type = ? AND start_local_date LIKE '2026-06-%'",
+            (metric, STEPS),
+        )
+    assert _marked(client, metric) == (["15"] if wear_dependent else [])
+
+
 def test_the_threshold_is_seven_hours(client, add_days):
     add_days({day: 12 for day in range(1, 31)} | {15: 7, 16: 6})
     assert _marked(client) == ["16"]
