@@ -92,6 +92,9 @@ export interface RunningMileage {
    * unit), so they add nothing to `total_distance`. */
   unmeasured_runs: number
   points: { date: string; distance: number; runs: number; partial?: PartialKind | null }[]
+  /** Distance over the same days a year earlier, in `unit`. Only for a year-to-date range with
+   * workouts going back that far. `unmeasured_runs` are left out of it, as above. */
+  previous_year: { year: number; total_distance: number; unmeasured_runs: number } | null
 }
 
 export interface ActivitySummary {

@@ -13,7 +13,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   selected range, and a bar per month under it, with months still in progress drawn faded.
   Distances recorded in both km and mi (or m, yd) are converted to the unit most runs used,
   rather than added together, and runs with no usable distance are called out instead of
-  silently left out. No schema change, so no need to delete your database.
+  silently left out. With "This year" selected, it also shows the difference from the same days
+  last year. No schema change, so no need to delete your database.
 - **"This year" range** — calendar year to date, alongside the rolling "Last year".
 
 ### Changed

@@ -69,6 +69,58 @@ RUNNING = "HKWorkoutActivityTypeRunning"
 _METRES_PER_UNIT = {"m": 1.0, "km": 1000.0, "ft": 0.3048, "yd": 0.9144, "mi": 1609.344}
 
 
+def _year_before(
+    start: str | None, end: str | None, first_workout: str | None, latest: str | None
+) -> tuple[str, str] | None:
+    """The same days one year earlier, when [start, end] is a year to date: 1 January to a day in
+    the same year. None for any other range.
+
+    Ends on the newest data date if that's sooner, so a range running past the export isn't set
+    against days it has no data for. Also None when the earlier period starts before the first
+    workout of any kind: its total would be short, and read as growth. The oldest data of all
+    isn't enough, since a phone counts steps for years before a watch starts logging workouts.
+    """
+    if not start or not end or not first_workout or not latest:
+        return None
+    try:
+        first = date.fromisoformat(start)
+        last = min(date.fromisoformat(end), date.fromisoformat(latest))
+    except ValueError:
+        return None
+    if (first.month, first.day) != (1, 1) or last.year != first.year:
+        return None
+    # Text, not a date: from 29 February this gives a day that doesn't exist, which as an upper
+    # bound still means "through 28 February".
+    previous = f"{first.year - 1:04d}"
+    if f"{previous}-01-01" < first_workout:
+        return None
+    return f"{previous}-01-01", f"{previous}{last.isoformat()[4:]}"
+
+
+def _running_distance(conn, start: str, end: str, unit: str) -> tuple[float | None, int]:
+    """(running distance over the range in `unit`, runs left out of it for want of a usable one).
+
+    The distance is 0 with no runs, and None when there were some but none could be measured.
+    """
+    where_sql, params = where_clause(
+        "start_local_date", start, end, ["activity_type = ?"], [RUNNING]
+    )
+    rows = conn.execute(
+        f"SELECT total_distance, total_distance_unit FROM workouts {where_sql}", params
+    ).fetchall()
+    measured = [_in_unit(row, unit) for row in rows if _is_measured(row)]
+    return (sum(measured) if measured or not rows else None), len(rows) - len(measured)
+
+
+def _is_measured(row) -> bool:
+    return row["total_distance"] is not None and row["total_distance_unit"] in _METRES_PER_UNIT
+
+
+def _in_unit(row, unit: str) -> float:
+    metres = row["total_distance"] * _METRES_PER_UNIT[row["total_distance_unit"]]
+    return metres / _METRES_PER_UNIT[unit]
+
+
 @router.get("/workouts/running")
 def running_mileage(conn: DbDep, start: str | None = None, end: str | None = None) -> dict:
     """Running distance over the range, in total and by calendar month.
@@ -88,6 +140,9 @@ def running_mileage(conn: DbDep, start: str | None = None, end: str | None = Non
     `points` covers every month of the range that has data, zero-filled, so a month without
     a run shows as a gap rather than disappearing. Months cut short are marked `partial` the
     same way the cumulative charts' buckets are (see `mark_partial_buckets`).
+
+    `previous_year` is the distance over the same days a year earlier, in the same unit, when the
+    range is a year to date (see `_year_before`); otherwise null.
     """
     where_sql, params = where_clause(
         "start_local_date", start, end, ["activity_type = ?"], [RUNNING]
@@ -103,11 +158,7 @@ def running_mileage(conn: DbDep, start: str | None = None, end: str | None = Non
         params,
     ).fetchall()
 
-    measured = [
-        row
-        for row in rows
-        if row["total_distance"] is not None and row["total_distance_unit"] in _METRES_PER_UNIT
-    ]
+    measured = [row for row in rows if _is_measured(row)]
     # (count, index of latest run) per unit: the max is the most-used, ties to the latest.
     usage: dict[str, tuple[int, int]] = {}
     for i, row in enumerate(measured):
@@ -122,9 +173,7 @@ def running_mileage(conn: DbDep, start: str | None = None, end: str | None = Non
         point["runs"] += 1
     total = 0.0
     for row in measured:
-        distance = (
-            row["total_distance"] * _METRES_PER_UNIT[row["total_distance_unit"]]
-        ) / _METRES_PER_UNIT[unit]
+        distance = _in_unit(row, unit)
         months[row["month"]]["distance"] += distance
         total += distance
 
@@ -144,12 +193,25 @@ def running_mileage(conn: DbDep, start: str | None = None, end: str | None = Non
 
     points = [months[key] for key in sorted(months)]
     mark_partial_buckets(points, "month", start, end, latest, earliest)
+
+    previous_year = None
+    first_workout = conn.execute("SELECT MIN(start_local_date) FROM workouts").fetchone()[0]
+    year_before = _year_before(start, end, first_workout, latest)
+    if unit and year_before:
+        distance, unmeasured = _running_distance(conn, *year_before, unit)
+        if distance is not None:
+            previous_year = {
+                "year": int(year_before[0][:4]),
+                "total_distance": distance,
+                "unmeasured_runs": unmeasured,
+            }
     return {
         "unit": unit,
         "total_distance": total if unit else None,
         "runs": len(rows),
         "unmeasured_runs": len(rows) - len(measured),
         "points": points,
+        "previous_year": previous_year,
     }
 
 
