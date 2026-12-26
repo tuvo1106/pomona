@@ -41,7 +41,12 @@ function YearComparison({
           {formatDistance(Math.abs(delta), unit)} vs
         </>
       )}{' '}
-      the same days in {previous.year} ({formatDistance(previous.total_distance, unit)})
+      the same days in {previous.year} ({formatDistance(previous.total_distance, unit)}
+      {previous.unmeasured_runs > 0 &&
+        `, not counting ${previous.unmeasured_runs.toLocaleString('en-US')} ${
+          previous.unmeasured_runs === 1 ? 'run' : 'runs'
+        } with no recorded distance`}
+      )
     </p>
   )
 }

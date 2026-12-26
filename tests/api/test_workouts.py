@@ -141,13 +141,34 @@ class TestRunningVersusLastYear:
         )
         body = client.get(self.YTD).json()
         assert body["total_distance"] == 3.1
-        assert body["previous_year"] == {"year": 2025, "total_distance": pytest.approx(3.0)}
+        assert body["previous_year"] == {
+            "year": 2025,
+            "total_distance": pytest.approx(3.0),
+            "unmeasured_runs": 0,
+        }
 
     def test_no_runs_last_year_is_zero(self, client):
-        assert client.get(self.YTD).json()["previous_year"] == {"year": 2025, "total_distance": 0}
+        previous = client.get(self.YTD).json()["previous_year"]
+        assert previous == {"year": 2025, "total_distance": 0, "unmeasured_runs": 0}
 
     def test_unmeasured_runs_last_year_are_unknown_not_zero(self, seeded_db_path, client):
         _add_runs(seeded_db_path, [(None, None, "2025-02-01")])
+        assert client.get(self.YTD).json()["previous_year"] is None
+
+    def test_some_unmeasured_runs_last_year_are_reported(self, seeded_db_path, client):
+        _add_runs(seeded_db_path, [(None, None, "2025-02-01"), (4.0, "mi", "2025-02-02")])
+        previous = client.get(self.YTD).json()["previous_year"]
+        assert previous == {"year": 2025, "total_distance": 4.0, "unmeasured_runs": 1}
+
+    def test_nothing_to_compare_before_the_first_workout(self, seeded_db_path, client):
+        # Steps go back further than workouts do, as when a phone came years before the watch.
+        with writing(seeded_db_path) as conn:
+            conn.execute("DELETE FROM workouts WHERE start_local_date < '2025'")
+            conn.execute(
+                "INSERT INTO records (type, value_num, start_date, end_date, start_local_date) "
+                "VALUES ('HKQuantityTypeIdentifierStepCount', 1, 0, 1, '2018-01-01')"
+            )
+        _add_runs(seeded_db_path, [(4.0, "mi", "2025-07-01")])
         assert client.get(self.YTD).json()["previous_year"] is None
 
     def test_a_range_past_the_data_compares_up_to_the_newest_date(self, seeded_db_path, client):
@@ -182,7 +203,11 @@ class TestRunningVersusLastYear:
             [(5.0, "mi", "2028-02-29"), (2.0, "mi", "2027-02-28"), (9.0, "mi", "2027-03-01")],
         )
         body = client.get("/api/workouts/running?start=2028-01-01&end=2028-02-29").json()
-        assert body["previous_year"] == {"year": 2027, "total_distance": 2.0}
+        assert body["previous_year"] == {
+            "year": 2027,
+            "total_distance": 2.0,
+            "unmeasured_runs": 0,
+        }
 
 
 class TestRoutes:
