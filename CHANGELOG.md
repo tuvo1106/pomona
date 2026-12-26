@@ -67,6 +67,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   result from being flagged. A panel part with no label and no value is dropped instead of shown
   as a blank part.
 
+### Security
+
+- **Updated dependencies with known vulnerabilities**, in the frontend's packages and build tools
+  and in Python's `certifi`, `dnspython` and `urllib3`. Run `npm install` in `frontend/` and
+  rebuild to pick them up; no need to delete your database.
+
 ## [0.1.0] - 2026-09-25
 
 First public release. Pomona reads an Apple Health export into a local SQLite database and
