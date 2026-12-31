@@ -102,9 +102,10 @@ class TestOverview:
 
         with writing(seeded_db_path) as conn:
             conn.executemany(
-                "INSERT INTO records (type, value_text, start_date, end_date, start_local_date) "
+                "INSERT INTO records "
+                "(type, value_text, start_date, end_date, start_local_date, start_utc_offset) "
                 "VALUES ('HKCategoryTypeIdentifierSleepAnalysis', "
-                "'HKCategoryValueSleepAnalysisAsleepCore', ?, ?, ?)",
+                "'HKCategoryValueSleepAnalysisAsleepCore', ?, ?, ?, -25200)",
                 [
                     (epoch(30, 22), epoch(31, 0), "2026-07-30"),
                     (epoch(31, 0), epoch(31, 6), "2026-07-31"),

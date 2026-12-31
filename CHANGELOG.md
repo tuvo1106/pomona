@@ -47,6 +47,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Going to bed after midnight no longer adds that sleep to the following night.** A sleep
+  session that starts before noon now counts toward the evening before. Previously it was filed
+  under its own date, so it could be added to that evening's sleep as one very long night, leaving
+  the night before empty. Average sleep may change. **Schema change:** records now store their
+  UTC offset, so delete your database file and run `pomona ingest` again.
 - **Nights at the edges of a date range are no longer cut at midnight.** The last night lost its
   morning, and the tail of the night before the range was added to the first day.
 - **A malformed clinical record no longer aborts the whole ingest.** One bad file in

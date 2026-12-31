@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from functools import cache
 
 
 def parse_apple_date(value: str) -> tuple[int, str]:
@@ -10,6 +11,17 @@ def parse_apple_date(value: str) -> tuple[int, str]:
     """
     dt = datetime.strptime(value, "%Y-%m-%d %H:%M:%S %z")
     return int(dt.timestamp()), dt.date().isoformat()
+
+
+@cache
+def _offset_seconds(suffix: str) -> int:
+    return int(datetime.strptime(suffix, "%z").utcoffset().total_seconds())
+
+
+def parse_utc_offset(value: str) -> int:
+    """The UTC offset, in seconds, at the end of an Apple Health timestamp."""
+    # Cached on the suffix: an export has millions of timestamps and a handful of offsets.
+    return _offset_seconds(value[-5:])
 
 
 def parse_fhir_datetime(value: str | None) -> int | None:

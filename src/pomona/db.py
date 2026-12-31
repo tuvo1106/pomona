@@ -14,7 +14,9 @@ CREATE TABLE IF NOT EXISTS records (
   creation_date     INTEGER,
   start_date        INTEGER NOT NULL,
   end_date          INTEGER NOT NULL,
-  start_local_date  TEXT NOT NULL
+  start_local_date  TEXT NOT NULL,
+  -- Seconds east of UTC at start_date, for the local time of day.
+  start_utc_offset  INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS workouts (

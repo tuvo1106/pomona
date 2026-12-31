@@ -209,8 +209,7 @@ AWAKE_WITHIN_SECONDS = 3600
 class Night:
     seconds: float
     # "in_progress": a short total keyed to the newest data date, whose evening hasn't been slept
-    # yet, so it's likely a nap or the start of a night. (A full-length one is last night's
-    # sleep, begun after midnight.) "incomplete": the watch stopped mid-night.
+    # yet, so it's likely a nap. "incomplete": the watch stopped mid-night.
     partial: Literal["in_progress", "incomplete"] | None
 
 
@@ -279,7 +278,7 @@ def nightly_sleep(conn, start: str | None, end: str | None) -> dict[str, Night]:
         [SLEEP_ANALYSIS],
     )
     rows = conn.execute(
-        f"SELECT start_date, end_date, start_local_date FROM records "
+        f"SELECT start_date, end_date, start_local_date, start_utc_offset FROM records "
         f"{where_sql} ORDER BY start_date",
         params,
     ).fetchall()
@@ -289,6 +288,7 @@ def nightly_sleep(conn, start: str | None, end: str | None) -> dict[str, Night]:
             row["end_date"],
             row["end_date"] - row["start_date"],
             row["start_local_date"],
+            row["start_utc_offset"],
         )
         for row in rows
     ]
