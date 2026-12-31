@@ -28,6 +28,7 @@ class IntervalRecord:
     end_date: int  # unix epoch seconds
     value: float
     start_local_date: str  # 'YYYY-MM-DD', for bucketing after dedup
+    start_utc_offset: int = 0
 
 
 def dedup_nonoverlapping(records: list[IntervalRecord]) -> list[IntervalRecord]:
@@ -80,14 +81,23 @@ class NightTotal:
     main_end: int
 
 
+def _night_of(r: IntervalRecord) -> str:
+    if (r.start_date + r.start_utc_offset) % 86400 >= 12 * 3600:
+        return r.start_local_date
+    return (date_cls.fromisoformat(r.start_local_date) - timedelta(days=1)).isoformat()
+
+
 def nightly_totals(records: list[IntervalRecord]) -> dict[str, NightTotal]:
-    """Sums dedup'd sleep segments per *night*, keyed by the local date the session started.
+    """Sums dedup'd sleep segments per *night*, keyed by the local date of the evening it began.
 
     Keying each segment by its own start_local_date instead would split one night that
     crosses midnight into two keys (a short pre-midnight fragment, then the rest), and any
     per-night average would count it as two short nights. Grouping into sessions first keeps
-    the whole night under the evening it began. No timezone offset is needed: sessions are
-    found from epoch gaps, and only the first segment's local date is used.
+    the whole night under the evening it began.
+
+    A session that starts before noon is a bedtime after midnight, so it belongs to the day
+    before. Keyed by its own date it would be added to that evening's sleep, making one very
+    long night and leaving the previous one empty.
     """
     totals: dict[str, NightTotal] = {}
     longest: dict[str, float] = {}
@@ -96,7 +106,7 @@ def nightly_totals(records: list[IntervalRecord]) -> dict[str, NightTotal]:
     last_end: int | None = None
     for r in sorted(records, key=lambda r: (r.start_date, r.end_date)):
         if last_end is None or r.start_date - last_end > SLEEP_SESSION_GAP_SECONDS:
-            session_key = r.start_local_date
+            session_key = _night_of(r)
             session_seconds = 0.0
         last_end = r.end_date if last_end is None else max(last_end, r.end_date)
         night = totals.setdefault(session_key, NightTotal(0.0, last_end))

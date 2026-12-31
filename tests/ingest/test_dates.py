@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from pomona.ingest.dates import parse_apple_date, parse_fhir_datetime
+from pomona.ingest.dates import parse_apple_date, parse_fhir_datetime, parse_utc_offset
 
 
 class TestParseAppleDate:
@@ -47,3 +47,9 @@ class TestParseFhirDatetime:
 
     def test_malformed_string_returns_none_not_raises(self):
         assert parse_fhir_datetime("not-a-date") is None
+
+
+class TestParseUtcOffset:
+    def test_west_and_east_of_utc(self):
+        assert parse_utc_offset("2026-08-02 00:30:00 -0700") == -7 * 3600
+        assert parse_utc_offset("2026-03-10 07:00:00 +0530") == 5 * 3600 + 30 * 60

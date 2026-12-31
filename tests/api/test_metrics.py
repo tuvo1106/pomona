@@ -292,9 +292,9 @@ class TestPartialNights:
     def test_a_later_nap_does_not_hide_an_incomplete_night(
         self, client, seeded_db_path, add_records
     ):
-        self._add_sleep(seeded_db_path, 3, 0.5, 2.5)
-        self._add_sleep(seeded_db_path, 3, 14, 15)
-        add_records("HeartRate", (3, 2.4), (3, 9), (3, 14.9), (3, 15.1))
+        self._add_sleep(seeded_db_path, 3, 12.5, 14.5)
+        self._add_sleep(seeded_db_path, 3, 18, 19)
+        add_records("HeartRate", (3, 14.4), (3, 17.9), (3, 19.1))
         assert self._partials(client) == {"03": "incomplete"}
 
     def test_a_full_night_begun_after_midnight_on_the_newest_date_counts(
@@ -306,7 +306,7 @@ class TestPartialNights:
                 "INSERT INTO ingest_meta (key, value) VALUES (?, ?)",
                 [("earliest_date", "2026-03-10"), ("latest_date", "2026-06-04")],
             )
-        assert self._partials(client) == {"04": None}
+        assert self._partials(client) == {"03": None}
 
     def test_an_all_incomplete_bucket_counts_its_nights(self, client, add_night):
         add_night(3, 2, hr_after=6)

@@ -121,10 +121,27 @@ class TestNightlyTotals:
 
     def test_main_end_is_the_longest_session_not_a_later_nap(self):
         segments = [
-            rec(1 * H, 3 * H, 2 * H, "2026-08-01"),
-            rec(14 * H, 15 * H, 1 * H, "2026-08-01"),
+            rec(13 * H, 15 * H, 2 * H, "2026-08-01"),
+            rec(22 * H, 23 * H, 1 * H, "2026-08-01"),
         ]
-        assert nightly_totals(segments) == {"2026-08-01": NightTotal(3 * H, 3 * H)}
+        assert nightly_totals(segments) == {"2026-08-01": NightTotal(3 * H, 15 * H)}
+
+    def test_sleep_begun_after_midnight_belongs_to_the_evening_before(self):
+        # One bedtime after midnight and the next before it, both on 08-02 by the calendar.
+        day = 24 * H
+        segments = [
+            rec(day + 1 * H, day + 7 * H, 6 * H, "2026-08-02"),
+            rec(day + 22 * H, day + 30 * H, 8 * H, "2026-08-02"),
+        ]
+        assert nightly_totals(segments) == {
+            "2026-08-01": NightTotal(6 * H, day + 7 * H),
+            "2026-08-02": NightTotal(8 * H, day + 30 * H),
+        }
+
+    def test_noon_is_judged_in_the_records_own_timezone(self):
+        # 18:00 UTC is 11:00 at UTC-7, so still the previous evening's night.
+        segment = IntervalRecord(18 * H, 19 * H, H, "2026-08-02", start_utc_offset=-7 * H)
+        assert list(nightly_totals([segment])) == ["2026-08-01"]
 
     def test_empty(self):
         assert nightly_totals([]) == {}

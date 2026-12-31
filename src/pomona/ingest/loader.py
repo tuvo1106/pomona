@@ -4,7 +4,7 @@ from pathlib import Path
 from tqdm import tqdm
 
 from pomona.db import insert_sql
-from pomona.ingest.dates import parse_apple_date
+from pomona.ingest.dates import parse_apple_date, parse_utc_offset
 from pomona.ingest.xml_parser import count_elements, iter_health_elements
 
 BATCH_SIZE = 10_000
@@ -21,6 +21,7 @@ RECORD_COLUMNS = [
     "start_date",
     "end_date",
     "start_local_date",
+    "start_utc_offset",
 ]
 WORKOUT_COLUMNS = [
     "activity_type",
@@ -95,6 +96,7 @@ def _record_row(attrib: dict[str, str]) -> tuple:
         start_epoch,
         end_epoch,
         start_local,
+        parse_utc_offset(attrib["startDate"]),
     )
 
 
